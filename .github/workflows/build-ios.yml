@@ -1,0 +1,77 @@
+
+name: LVN iOS Build (Standalone)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check source ZIP
+        run: |
+          test -f source/Dainn-Cheats-LVN-source.zip
+
+      - name: Extract source ZIP
+        run: |
+          mkdir -p "$RUNNER_TEMP/lvn-source"
+          unzip -q source/Dainn-Cheats-LVN-source.zip \
+            -d "$RUNNER_TEMP/lvn-source"
+
+      - name: Find Xcode project and scheme
+        id: project
+        run: |
+          PROJECT=$(find "$RUNNER_TEMP/lvn-source" \
+            -name "*.xcodeproj" -print -quit)
+          if [ -z "$PROJECT" ]; then
+            echo "Không tìm thấy Xcode project"
+            exit 1
+          fi
+
+          SCHEME=$(find "$PROJECT/xcshareddata/xcschemes" \
+            -name "*.xcscheme" -print -quit | xargs basename)
+          SCHEME="${SCHEME%.xcscheme}"
+
+          if [ -z "$SCHEME" ]; then
+            echo "Không tìm thấy shared scheme"
+            exit 1
+          fi
+
+          echo "project=$PROJECT" >> "$GITHUB_OUTPUT"
+          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
+
+      - name: Build iOS
+        run: |
+          xcodebuild \
+            -project "${{ steps.project.outputs.project }}" \
+            -scheme "${{ steps.project.outputs.scheme }}" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find "$RUNNER_TEMP/build/Build/Products" \
+            -maxdepth 2 -name "*.app" -print -quit)
+
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qr LVN-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LVN-iOS-unsigned-IPA
+          path: LVN-unsigned.ipa
